@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Throwaway database for this run only. CI never connects to Neon.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: storlytic_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/storlytic_ci
+      ADMIN_EMAIL: ci-admin@storlytic.test
+      ADMIN_NAME: CI Admin
+      # Fake Paddle configuration: enables the card-payment code paths without a real account.
+      PADDLE_ENV: sandbox
+      PADDLE_API_KEY: ci_fake_api_key
+      PADDLE_CLIENT_TOKEN: ci_fake_client_token
+      PADDLE_PRICE_STARTER: pri_ci_starter
+      PADDLE_PRICE_GROWTH: pri_ci_growth
+      PADDLE_PRICE_PRO: pri_ci_pro
+      PADDLE_PRICE_BUSINESS: pri_ci_business
+      PADDLE_PRICE_ADDON_STORAGE: pri_ci_addon_storage
+      PADDLE_PRICE_ADDON_TRANSFER: pri_ci_addon_transfer
+      # PADDLE_PRICE_ADDON_BUILD stays unset on purpose (tests the admin-approval path).
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Generate per-run test credentials
+        run: |
+          for name in JWT_SECRET INTERNAL_API_KEY ADMIN_PASSWORD PADDLE_WEBHOOK_SECRET; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          pin="$(shuf -i 100000-999999 -n 1)"
+          echo "::add-mask::$pin"
+          echo "ADMIN_PIN=$pin" >> "$GITHUB_ENV"
+
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Create schema in the CI database
+        run: npx prisma db push
+      - run: npm run db:seed
+      - run: npm run build
+
+      - name: Start backend
+        run: |
+          npm start > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:4000/api/health && exit 0; sleep 1; done
+          cat server.log; exit 1
+
+      # Storage tests need a real Blob store and are skipped here (no BLOB_READ_WRITE_TOKEN).
+      - run: npm test
+
+      - name: Server log
+        if: failure()
+        run: cat server.log
