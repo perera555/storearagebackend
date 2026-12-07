@@ -1,0 +1,179 @@
+// STORLYTIC CLOUD — platform (control-plane) database.
+// Stores hosting-platform metadata only. Hosted customer apps keep their own databases.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum PlanTier {
+  FREE
+  STARTER
+  GROWTH
+  PRO
+  BUSINESS
+}
+
+enum ProjectStatus {
+  READY
+  BUILDING
+  ERROR
+  PAUSED
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String
+  passwordHash String
+  role         Role         @default(USER)
+  status       UserStatus   @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  lastLoginAt  DateTime?
+
+  memberships     Membership[]
+  ownedWorkspaces Workspace[]      @relation("WorkspaceOwner")
+  grantsGiven     CapacityGrant[]  @relation("GrantGrantedBy")
+  grantsRevoked   CapacityGrant[]  @relation("GrantRevokedBy")
+  auditEvents     AuditEvent[]
+  requests        UpgradeRequest[] @relation("RequestedBy")
+  decisions       UpgradeRequest[] @relation("DecidedBy")
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  ownerId   String
+  owner     User     @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  plan      PlanTier @default(FREE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Usage for the current billing period (reported by metering services).
+  storageUsedMb    Int      @default(0)
+  transferUsedMb   Int      @default(0)
+  buildMinutesUsed Int      @default(0)
+  usagePeriodStart DateTime @default(now())
+
+  memberships Membership[]
+  projects    Project[]
+  grants      CapacityGrant[]
+  requests    UpgradeRequest[]
+  auditEvents AuditEvent[]
+
+  @@index([ownerId])
+}
+
+model Membership {
+  id          String     @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        MemberRole @default(MEMBER)
+  createdAt   DateTime   @default(now())
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model Project {
+  id            String        @id @default(cuid())
+  workspaceId   String
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name          String
+  slug          String
+  framework     String        @default("nextjs")
+  repoUrl       String?
+  branch        String        @default("main")
+  status        ProjectStatus @default(READY)
+  storageUsedMb Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@unique([workspaceId, slug])
+}
+
+// Free capacity an administrator gives to a specific customer workspace.
+// While active (not revoked, not expired) its quotas apply at no charge.
+model CapacityGrant {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  label        String // e.g. "FULL", "BUSINESS", "CUSTOM"
+  storageGb    Int
+  transferGb   Int
+  projectLimit Int
+  buildMinutes Int
+  reason       String
+  startsAt     DateTime  @default(now())
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  grantedById  String
+  grantedBy    User      @relation("GrantGrantedBy", fields: [grantedById], references: [id])
+  revokedById  String?
+  revokedBy    User?     @relation("GrantRevokedBy", fields: [revokedById], references: [id])
+  createdAt    DateTime  @default(now())
+
+  @@index([workspaceId])
+}
+
+model UpgradeRequest {
+  id            String        @id @default(cuid())
+  workspaceId   String
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  requestedById String
+  requestedBy   User          @relation("RequestedBy", fields: [requestedById], references: [id], onDelete: Cascade)
+  requestedPlan PlanTier
+  message       String?
+  status        RequestStatus @default(PENDING)
+  decidedById   String?
+  decidedBy     User?         @relation("DecidedBy", fields: [decidedById], references: [id])
+  decidedAt     DateTime?
+  createdAt     DateTime      @default(now())
+
+  @@index([status])
+}
+
+model AuditEvent {
+  id          String     @id @default(cuid())
+  actorId     String?
+  actor       User?      @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  action      String
+  target      String?
+  metadata    Json?
+  createdAt   DateTime   @default(now())
+
+  @@index([createdAt])
+}
