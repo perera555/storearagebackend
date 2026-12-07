@@ -38,7 +38,7 @@ export const POST = route(async (request: Request) => {
     activeGrantFor(workspace.id),
     prisma.project.count({ where: { workspaceId: workspace.id } }),
   ]);
-  const ent = computeEntitlements(workspace.plan, grant);
+  const ent = computeEntitlements(workspace, grant);
   if (count >= ent.projectLimit) {
     throw new HttpError(402, `Project limit reached (${ent.projectLimit}). Upgrade your plan to add more projects.`);
   }

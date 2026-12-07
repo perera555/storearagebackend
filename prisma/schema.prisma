@@ -84,13 +84,28 @@ model Workspace {
   buildMinutesUsed Int      @default(0)
   usagePeriodStart DateTime @default(now())
 
+  // Purchased add-on blocks (see lib/plans.ts ADDONS)
+  addonStorageQty  Int @default(0)
+  addonTransferQty Int @default(0)
+  addonBuildQty    Int @default(0)
+
+  // Paddle billing (card payments). Kept in sync by signed webhooks only.
+  billingCustomerId  String?
+  subscriptionId     String?
+  subscriptionStatus String?
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean   @default(false)
+  billingUpdatedAt   DateTime?
+
   memberships Membership[]
   projects    Project[]
+  files       StoredFile[]
   grants      CapacityGrant[]
   requests    UpgradeRequest[]
   auditEvents AuditEvent[]
 
   @@index([ownerId])
+  @@index([subscriptionId])
 }
 
 model Membership {
@@ -153,7 +168,9 @@ model UpgradeRequest {
   workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   requestedById String
   requestedBy   User          @relation("RequestedBy", fields: [requestedById], references: [id], onDelete: Cascade)
-  requestedPlan PlanTier
+  requestedPlan PlanTier?
+  addonKey      String? // STORAGE | TRANSFER | BUILD when buying an add-on
+  addonQty      Int?
   message       String?
   status        RequestStatus @default(PENDING)
   decidedById   String?
@@ -162,6 +179,28 @@ model UpgradeRequest {
   createdAt     DateTime      @default(now())
 
   @@index([status])
+}
+
+// A customer file in private object storage (Vercel Blob), counted against the storage quota.
+model StoredFile {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  pathname    String    @unique
+  name        String
+  contentType String
+  sizeBytes   BigInt
+  uploadedBy  String?
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId, createdAt])
+}
+
+// Processed payment-provider webhook events (idempotency).
+model BillingEvent {
+  id         String   @id // provider event id, e.g. evt_...
+  type       String
+  receivedAt DateTime @default(now())
 }
 
 model AuditEvent {

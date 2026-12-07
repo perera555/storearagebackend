@@ -4,7 +4,7 @@ import { publicUser, requireAdmin } from "@/lib/auth";
 import { isGrantActive, workspaceSummary } from "@/lib/entitlements";
 import { HttpError, json, readJson, route } from "@/lib/http";
 import { audit } from "@/lib/audit";
-import { PLAN_TIERS } from "@/lib/plans";
+import { MAX_ADDON_QTY, PLAN_TIERS } from "@/lib/plans";
 
 export const GET = route(async (request: Request, ctx: RouteContext<"/api/admin/users/[id]">) => {
   await requireAdmin(request);
@@ -45,6 +45,13 @@ const Patch = z.object({
   status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
   role: z.enum(["USER", "ADMIN"]).optional(),
   plan: z.enum(PLAN_TIERS).optional(),
+  addons: z
+    .object({
+      STORAGE: z.number().int().min(0).max(MAX_ADDON_QTY),
+      TRANSFER: z.number().int().min(0).max(MAX_ADDON_QTY),
+      BUILD: z.number().int().min(0).max(MAX_ADDON_QTY),
+    })
+    .optional(),
 });
 
 export const PATCH = route(async (request: Request, ctx: RouteContext<"/api/admin/users/[id]">) => {
@@ -62,11 +69,21 @@ export const PATCH = route(async (request: Request, ctx: RouteContext<"/api/admi
     await prisma.user.update({ where: { id }, data: { status: body.status, role: body.role } });
   }
   let workspaceId: string | null = null;
-  if (body.plan) {
+  if (body.plan || body.addons) {
     const ws = await prisma.workspace.findFirst({ where: { ownerId: id }, orderBy: { createdAt: "asc" } });
     if (!ws) throw new HttpError(404, "User has no workspace");
     workspaceId = ws.id;
-    await prisma.workspace.update({ where: { id: ws.id }, data: { plan: body.plan } });
+    await prisma.workspace.update({
+      where: { id: ws.id },
+      data: {
+        plan: body.plan,
+        ...(body.addons && {
+          addonStorageQty: body.addons.STORAGE,
+          addonTransferQty: body.addons.TRANSFER,
+          addonBuildQty: body.addons.BUILD,
+        }),
+      },
+    });
   }
 
   await audit({ actorId: admin.id, workspaceId, action: "admin.user.updated", target: user.email, metadata: body });
