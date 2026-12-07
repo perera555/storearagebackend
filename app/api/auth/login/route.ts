@@ -8,7 +8,8 @@ import { clientIp } from "@/lib/security";
 import { sendSecurityNotice, verifyAdminPin } from "@/lib/account";
 
 const Body = z.object({
-  email: z.string().trim().toLowerCase().email(),
+  // Optional only for admin PIN-only sign-in (see below).
+  email: z.string().trim().toLowerCase().email().optional(),
   audience: z.enum(["user", "admin"]).default("user"),
   // Admins sign in with either their password or their personal PIN.
   method: z.enum(["password", "pin"]).default("password"),
@@ -16,11 +17,45 @@ const Body = z.object({
   pin: z.string().trim().max(32).optional(),
 });
 
+/**
+ * Admin sign-in with only a PIN (no email). A 4-digit PIN has 10,000 values, so it is protected by:
+ * 5 tries per hour per IP, and a platform-wide cap of 20 wrong PINs per day, after which PIN-only
+ * sign-in is closed until the window ends (password sign-in is unaffected). Every success is emailed.
+ * Disable with ADMIN_PIN_ONLY_LOGIN=false.
+ */
+const PIN_ONLY_DAY = { key: "login:admin:pinonly:global", limit: 20, windowSec: 24 * 3600 };
+
+async function pinOnlyAdmin(pin: string | undefined, ip: string) {
+  if (process.env.ADMIN_PIN_ONLY_LOGIN === "false") throw new HttpError(400, "Enter your admin email with the PIN");
+  await limit({ key: `login:admin:pinonly:ip:${ip}`, limit: 5, windowSec: 3600 });
+  const day = await peek(PIN_ONLY_DAY);
+  if (!day.allowed) {
+    throw new HttpError(429, "PIN sign-in is closed for today after too many wrong PINs. Sign in with your email and password.", {
+      "Retry-After": String(day.retryAfter),
+    });
+  }
+  const admins = await prisma.user.findMany({ where: { role: "ADMIN", status: "ACTIVE", adminPinHash: { not: null } }, take: 50 });
+  const matches = [];
+  for (const a of admins) if (await verifyAdminPin(a, pin)) matches.push(a);
+  if (matches.length !== 1) {
+    await hit(PIN_ONLY_DAY);
+    await audit({ actorId: null, action: "admin.login.failed", target: "pin-only", metadata: { method: "pin", ip, ambiguous: matches.length > 1 } });
+    throw new HttpError(401, matches.length > 1 ? "This PIN is shared by several admins. Sign in with your email instead." : "Invalid PIN");
+  }
+  return matches[0];
+}
+
 export const POST = route(async (request: Request) => {
   const body = Body.parse(await readJson(request));
   const isAdmin = body.audience === "admin";
   const ip = clientIp(request);
-  const emailKey = `login:${body.audience}:email:${body.email}`;
+  if (!body.email && !(isAdmin && body.method === "pin")) throw new HttpError(400, "Email is required");
+  if (!body.email) {
+    await limit({ key: `login:admin:ip:${ip}`, limit: 10, windowSec: 15 * 60 });
+    return finishLogin(request, await pinOnlyAdmin(body.pin, ip), "admin", "pin", ip, []);
+  }
+  const email = body.email;
+  const emailKey = `login:${body.audience}:email:${email}`;
   if (!isAdmin && body.method !== "password") throw new HttpError(400, "Customers sign in with a password");
 
   // Temporary lockouts only (windows expire). Password and PIN have separate counters, so
@@ -31,8 +66,8 @@ export const POST = route(async (request: Request) => {
   // A PIN can be short (4+ digits), so PIN sign-in has its own, stricter limits:
   // 5 attempts per hour, and after 10 wrong PINs in 24 hours the PIN method is blocked for
   // the rest of that day. Password sign-in keeps working, so this never locks an admin out.
-  const pinHourKey = `login:admin:pin:email:${body.email}`;
-  const pinDayRule = { key: `login:admin:pinfail:email:${body.email}`, limit: 10, windowSec: 24 * 3600 };
+  const pinHourKey = `login:admin:pin:email:${email}`;
+  const pinDayRule = { key: `login:admin:pinfail:email:${email}`, limit: 10, windowSec: 24 * 3600 };
   if (isAdmin && body.method === "pin") {
     await limit({ key: pinHourKey, limit: 5, windowSec: 3600 });
     const day = await peek(pinDayRule);
@@ -43,7 +78,7 @@ export const POST = route(async (request: Request) => {
     }
   }
 
-  const user = await prisma.user.findUnique({ where: { email: body.email } });
+  const user = await prisma.user.findUnique({ where: { email } });
   let ok = false;
   if (user && (!isAdmin || user.role === "ADMIN")) {
     ok = body.method === "pin" ? await verifyAdminPin(user, body.pin) : await verifyPassword(body.password ?? "", user.passwordHash);
@@ -52,13 +87,21 @@ export const POST = route(async (request: Request) => {
   if (!user || !ok) {
     if (isAdmin && body.method === "pin") await hit(pinDayRule);
     if (isAdmin) {
-      await audit({ actorId: user?.id ?? null, action: "admin.login.failed", target: body.email, metadata: { method: body.method, ip } });
+      await audit({ actorId: user?.id ?? null, action: "admin.login.failed", target: email, metadata: { method: body.method, ip } });
       throw new HttpError(401, body.method === "pin" ? "Invalid email or PIN" : "Invalid email or password");
     }
     throw new HttpError(401, "Invalid email or password");
   }
+  return finishLogin(request, user, body.audience, body.method, ip, [emailKey, pinHourKey]);
+});
+
+type LoginUser = NonNullable<Awaited<ReturnType<typeof prisma.user.findUnique>>>;
+
+async function finishLogin(request: Request, user: LoginUser, audience: "user" | "admin", method: "password" | "pin", ip: string, clearKeys: string[]) {
+  const isAdmin = audience === "admin";
+  const body = { audience, method };
   if (user.status !== "ACTIVE") throw new HttpError(403, "This account is suspended. Contact support.");
-  await clearLimits([emailKey, pinHourKey]);
+  await clearLimits(clearKeys);
 
   // Admins with an authenticator app must complete a second step.
   if (isAdmin && user.mfaEnabledAt) {
@@ -73,4 +116,4 @@ export const POST = route(async (request: Request) => {
   if (isAdmin) await sendSecurityNotice(user, "New admin sign-in", `your admin account signed in from IP ${ip}.`);
   const token = await createSession(user.id, body.audience, request);
   return json({ token, user: publicUser(user) });
-});
+}

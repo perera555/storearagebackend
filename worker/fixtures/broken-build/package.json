@@ -1,0 +1,1 @@
+{ "name": "broken-build-fixture", "private": true, "scripts": { "build": "node -e \"console.error('Error: Cannot find module ./missing'); process.exit(1)\"" }, "devDependencies": { "vite": "*" } }

@@ -14,7 +14,9 @@
     "db:studio": "prisma studio",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node tests/run.mjs",
-    "admin:recover": "tsx scripts/admin-recover.ts"
+    "admin:recover": "tsx scripts/admin-recover.ts",
+    "worker": "node --env-file-if-exists=.env worker/worker.mjs",
+    "router": "node --env-file-if-exists=.env worker/router.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

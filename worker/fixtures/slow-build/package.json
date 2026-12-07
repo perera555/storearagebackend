@@ -1,0 +1,1 @@
+{ "name": "slow-build-fixture", "private": true, "scripts": { "build": "node -e \"console.log('long build...'); setTimeout(() => {}, 120000)\"" }, "devDependencies": { "vite": "*" } }

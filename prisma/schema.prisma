@@ -109,13 +109,14 @@ model Workspace {
   cancelAtPeriodEnd  Boolean   @default(false)
   billingUpdatedAt   DateTime?
 
-  memberships Membership[]
-  projects    Project[]
-  files       StoredFile[]
-  grants      CapacityGrant[]
-  requests    UpgradeRequest[]
-  auditEvents AuditEvent[]
-  invites     WorkspaceInvite[]
+  memberships     Membership[]
+  projects        Project[]
+  files           StoredFile[]
+  grants          CapacityGrant[]
+  requests        UpgradeRequest[]
+  auditEvents     AuditEvent[]
+  invites         WorkspaceInvite[]
+  gitInstallation GitInstallation?
 
   @@index([ownerId])
   @@index([subscriptionId])
@@ -148,7 +149,126 @@ model Project {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
+  // Deployment settings. `branch` is the production branch.
+  subdomain              String? @unique // <subdomain>.<DEPLOY_BASE_DOMAIN>, globally unique
+  repoFullName           String? // owner/name, or local:<fixture> in development only
+  repoId                 String?
+  repoPrivate            Boolean @default(false)
+  rootDirectory          String  @default("")
+  packageManager         String  @default("npm")
+  installCommand         String?
+  buildCommand           String?
+  outputDirectory        String?
+  startCommand           String?
+  nodeVersion            String  @default("22")
+  autoDeploy             Boolean @default(true)
+  productionDeploymentId String?
+
+  deployments Deployment[]
+  envVars     EnvVar[]
+  domains     Domain[]
+
   @@unique([workspaceId, slug])
+  @@index([repoId])
+}
+
+enum DeploymentStatus {
+  QUEUED
+  BUILDING
+  READY
+  FAILED
+  CANCELED
+}
+
+enum DeploymentTarget {
+  PRODUCTION
+  PREVIEW
+}
+
+enum EnvTarget {
+  PRODUCTION
+  PREVIEW
+  DEVELOPMENT
+}
+
+// GitHub App installation linked to a workspace. Tokens are never stored: they are minted per use.
+model GitInstallation {
+  id             String    @id @default(cuid())
+  workspaceId    String    @unique
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  installationId String
+  accountLogin   String
+  accountType    String
+  createdById    String
+  createdAt      DateTime  @default(now())
+
+  @@index([installationId])
+}
+
+// One build of a project. The row is also the queue job: workers claim QUEUED rows with SKIP LOCKED.
+model Deployment {
+  id              String           @id @default(cuid())
+  projectId       String
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workspaceId     String
+  target          DeploymentTarget
+  status          DeploymentStatus @default(QUEUED)
+  trigger         String // manual | git | redeploy | rollback
+  branch          String
+  commitSha       String?
+  commitMessage   String?
+  alias           String           @unique // unique URL label: <alias>.<DEPLOY_BASE_DOMAIN>
+  framework       String
+  config          Json // snapshot of the build settings used
+  errorMessage    String?
+  cancelRequested Boolean          @default(false)
+  workerId        String?
+  createdById     String?
+  createdAt       DateTime         @default(now())
+  startedAt       DateTime?
+  readyAt         DateTime?
+  finishedAt      DateTime?
+  buildDurationMs Int?
+  logs            DeploymentLog[]
+
+  @@index([status, createdAt])
+  @@index([projectId, createdAt])
+  @@index([workspaceId, createdAt])
+}
+
+model DeploymentLog {
+  id           Int        @id @default(autoincrement())
+  deploymentId String
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+  stream       String // system | stdout | stderr | runtime
+  line         String
+
+  @@index([deploymentId, id])
+}
+
+// Values are AES-256-GCM encrypted (SECRETS_ENCRYPTION_KEY) and never returned by the API.
+model EnvVar {
+  id        String      @id @default(cuid())
+  projectId String
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  key       String
+  valueEnc  String
+  targets   EnvTarget[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([projectId, key])
+}
+
+model Domain {
+  id                String    @id @default(cuid())
+  projectId         String
+  project           Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  hostname          String    @unique
+  verificationToken String
+  verifiedAt        DateTime?
+  createdAt         DateTime  @default(now())
 }
 
 // Free capacity an administrator gives to a specific customer workspace.

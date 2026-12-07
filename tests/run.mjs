@@ -52,6 +52,11 @@ const suites = [
   { file: "billing-webhook.test.mjs", name: "Paddle webhook (simulated signed events)" },
   { file: "security.test.mjs", name: "Security: verification, reset, sessions, rate limits, MFA, PIN, roles, isolation" },
   {
+    file: "deploy.test.mjs",
+    name: "Deployments: import, detect, build worker, router, logs, cancel, rollback, webhooks, domains, isolation",
+    skip: process.env.DEPLOY_TESTS !== "1" && "set DEPLOY_TESTS=1 with `npm run worker` and `npm run router` running",
+  },
+  {
     file: "storage.test.mjs",
     name: "File storage (real Vercel Blob store)",
     skip: !process.env.BLOB_READ_WRITE_TOKEN && "BLOB_READ_WRITE_TOKEN not set",

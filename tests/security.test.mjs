@@ -203,7 +203,8 @@ check("wrong MFA code rejected", (await verify({ challenge: step1.data.challenge
 check("code already used at setup is rejected (replay)", (await verify({ challenge: step1.data.challenge, code: totp(secret, S0) })).status === 401);
 const okMfa = await verify({ challenge: step1.data.challenge, code: totp(secret, S0 + 1) });
 check("next valid code signs in", okMfa.status === 200 && Boolean(okMfa.data.token));
-check("MFA session works on admin API", (await call("/api/admin/stats", { token: okMfa.data.token })).status === 200);
+const mfaApi = await call("/api/admin/stats", { token: okMfa.data.token });
+check("MFA session works on admin API", mfaApi.status === 200, `${mfaApi.status} ${JSON.stringify(mfaApi.data).slice(0, 120)}`);
 check("same code cannot be used twice", (await verify({ challenge: step1.data.challenge, code: totp(secret, S0 + 1) })).status === 401);
 check("tampered challenge rejected", (await verify({ challenge: step1.data.challenge.slice(0, -3) + "abc", code: totp(secret, S0 + 1) })).status === 401);
 const expiredChallenge = await new SignJWT({ m: "password" }).setProtectedHeader({ alg: "HS256" }).setSubject(ad2.id).setIssuer("storlytic-backend").setAudience("admin-challenge").setIssuedAt(Math.floor(Date.now() / 1000) - 600).setExpirationTime(Math.floor(Date.now() / 1000) - 300).sign(new TextEncoder().encode(JWT_SECRET));
@@ -321,6 +322,20 @@ check("unknown workspace id -> 404", (await call("/api/workspace", { token: O.to
 check("owner removes viewer", (await req(O, `/api/workspace/members/${V.id}`, "DELETE")).status === 200);
 check("removed member loses access (404)", (await req(V, "/api/workspace")).status === 404);
 check("removed member keeps own workspace", (await call("/api/workspace", { token: V.token })).data.role === "OWNER");
+
+// ---------- admin PIN-only sign-in ----------
+const pinOnly = (pin) => call("/api/auth/login", { method: "POST", body: { audience: "admin", method: "pin", pin }, ip: randomIp() });
+await db.query(`DELETE FROM "RateLimit" WHERE key = 'login:admin:pinonly:global'`);
+let po = await pinOnly(env("ADMIN_PIN"));
+check("PIN-only admin sign-in works", po.status === 200 && (Boolean(po.data.token) || po.data.mfaRequired === true), JSON.stringify(po.data).slice(0, 80));
+po = await pinOnly("98765431");
+check("wrong PIN-only -> 401", po.status === 401);
+check("customer sign-in without email -> 400", (await call("/api/auth/login", { method: "POST", body: { method: "password", password: "x" }, ip: randomIp() })).status === 400);
+check("admin password sign-in without email -> 400", (await call("/api/auth/login", { method: "POST", body: { audience: "admin", method: "password", password: "x" }, ip: randomIp() })).status === 400);
+await db.query(`UPDATE "RateLimit" SET count = 20 WHERE key = 'login:admin:pinonly:global'`);
+po = await pinOnly(env("ADMIN_PIN"));
+check("after 20 wrong PINs in a day, PIN-only closes even for the right PIN (429)", po.status === 429, String(po.status));
+await db.query(`DELETE FROM "RateLimit" WHERE key = 'login:admin:pinonly:global'`);
 
 await db.end();
 finish();
