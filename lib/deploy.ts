@@ -4,7 +4,7 @@ import { prisma } from "./db";
 import { HttpError } from "./http";
 import { requireUser, requireWorkspace, type Permission } from "./auth";
 import { randomToken } from "./security";
-import { latestCommit, repoAccess } from "./github";
+import { latestCommit, repoAccessById } from "./github";
 import type { Deployment, DeploymentTarget, Project } from "./generated/prisma/client";
 
 /** Off until build servers exist, so nothing waits forever in the queue (DEPLOYMENTS_ENABLED=true turns it on). */
@@ -83,7 +83,10 @@ export async function createDeployment(opts: {
 }) {
   const { project } = opts;
   if (!deploymentsEnabled()) throw new HttpError(503, "Deployments are not available yet: STORLYTIC build servers are coming soon.");
-  if (!project.repoFullName || !project.subdomain) throw new HttpError(400, "Connect a repository to this project first");
+  if (!project.repoFullName || !project.subdomain || !project.repoId) throw new HttpError(400, "Connect a repository to this project first");
+  if (project.gitStatus !== "CONNECTED") {
+    throw new HttpError(409, `This project's GitHub connection needs attention: ${project.gitStatusReason ?? project.gitStatus.toLowerCase()}. Reconnect the repository to deploy.`);
+  }
   const active = await prisma.deployment.count({ where: { workspaceId: project.workspaceId, status: { in: ["QUEUED", "BUILDING"] } } });
   if (active >= MAX_ACTIVE_PER_WORKSPACE) throw new HttpError(429, `At most ${MAX_ACTIVE_PER_WORKSPACE} deployments can be queued or building at once`);
 
@@ -91,8 +94,9 @@ export async function createDeployment(opts: {
   if (!commit) {
     if (project.repoFullName.startsWith("local:")) commit = { sha: "local", message: "Local test source" };
     else {
-      const { token } = await repoAccess(project.workspaceId, project.repoFullName);
-      commit = await latestCommit(project.repoFullName, opts.branch, token);
+      // By immutable repository id, so renames and transfers cannot point a project at another repository.
+      const { token } = await repoAccessById(project.workspaceId, project.repoId);
+      commit = await latestCommit(project.repoId, opts.branch, token);
     }
   }
   return prisma.deployment.create({

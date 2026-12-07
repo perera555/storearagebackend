@@ -80,10 +80,15 @@ function appJwt() {
   return `${body}.${sig}`;
 }
 
-export async function installationToken(installationId) {
-  const r = await fetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
+// A local fake GitHub may be used only by the development runner (tests); production always uses GitHub.
+export const GITHUB_API = (process.env.WORKER_RUNNER === "process" && process.env.GITHUB_API_URL) || "https://api.github.com";
+
+/** Token limited to ONE repository with contents:read only. */
+export async function installationToken(installationId, repoId) {
+  const r = await fetch(`${GITHUB_API}/app/installations/${installationId}/access_tokens`, {
     method: "POST",
-    headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${appJwt()}`, "User-Agent": "storlytic-worker" },
+    headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${appJwt()}`, "User-Agent": "storlytic-worker", "Content-Type": "application/json" },
+    body: JSON.stringify({ repository_ids: [Number(repoId)], permissions: { contents: "read" } }),
   });
   if (!r.ok) throw new Error(`GitHub refused an access token (${r.status}). Is the GitHub App still installed?`);
   return (await r.json()).token;

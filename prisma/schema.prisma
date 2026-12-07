@@ -150,19 +150,22 @@ model Project {
   updatedAt     DateTime      @updatedAt
 
   // Deployment settings. `branch` is the production branch.
-  subdomain              String? @unique // <subdomain>.<DEPLOY_BASE_DOMAIN>, globally unique
+  subdomain              String?       @unique // <subdomain>.<DEPLOY_BASE_DOMAIN>, globally unique
   repoFullName           String? // owner/name, or local:<fixture> in development only
   repoId                 String?
-  repoPrivate            Boolean @default(false)
-  rootDirectory          String  @default("")
-  packageManager         String  @default("npm")
+  repoPrivate            Boolean       @default(false)
+  rootDirectory          String        @default("")
+  packageManager         String        @default("npm")
   installCommand         String?
   buildCommand           String?
   outputDirectory        String?
   startCommand           String?
-  nodeVersion            String  @default("22")
-  autoDeploy             Boolean @default(true)
+  nodeVersion            String        @default("22")
+  autoDeploy             Boolean       @default(true)
   productionDeploymentId String?
+  gitStatus              GitConnection @default(CONNECTED)
+  gitStatusReason        String?
+  gitStatusAt            DateTime?
 
   deployments Deployment[]
   envVars     EnvVar[]
@@ -196,13 +199,35 @@ model GitInstallation {
   id             String    @id @default(cuid())
   workspaceId    String    @unique
   workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  installationId String
+  installationId String    @unique // one workspace per installation (no sharing)
   accountLogin   String
   accountType    String
+  accountId      String? // GitHub account (user or organization) id
+  githubUserId   String? // GitHub user who connected it (verified owner / org admin)
+  githubLogin    String?
+  suspendedAt    DateTime?
   createdById    String
   createdAt      DateTime  @default(now())
 
   @@index([installationId])
+}
+
+enum GitConnection {
+  CONNECTED
+  DISCONNECTED
+  SUSPENDED
+}
+
+// GitHub webhook deliveries (X-GitHub-Delivery), so each delivery is processed once.
+model GitHubDelivery {
+  id         String   @id
+  event      String
+  action     String?
+  outcome    String
+  detail     Json?
+  receivedAt DateTime @default(now())
+
+  @@index([receivedAt])
 }
 
 // One build of a project. The row is also the queue job: workers claim QUEUED rows with SKIP LOCKED.

@@ -27,6 +27,16 @@ npm test         # terminal 2
 
 **Storage suite:** it runs only when `BLOB_READ_WRITE_TOKEN` is set, and otherwise it is skipped. It uploads small files to that Blob store, then deletes them.
 
+**GitHub security suite (`github.test.mjs`):** it starts a fake GitHub on `127.0.0.1:4010` and never contacts the real GitHub. It runs only when `DEPLOY_TESTS=1` and `GITHUB_API_URL=http://127.0.0.1:4010` are set.
+
+Start the backend and `npm run worker` with these settings in your local `.env`:
+- `GITHUB_API_URL` and `GITHUB_WEB_URL`: `http://127.0.0.1:4010`
+- `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`: any test values
+- `GITHUB_APP_PRIVATE_KEY`: a test RSA key you generate yourself
+- `WORKER_RUNNER=process`
+
+The backend ignores `GITHUB_API_URL` on Vercel and in production. The worker ignores it unless `WORKER_RUNNER=process`.
+
 ## Safety
 
 - The suites create users, projects, files and billing events.

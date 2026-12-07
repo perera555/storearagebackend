@@ -57,6 +57,11 @@ const suites = [
     skip: process.env.DEPLOY_TESTS !== "1" && "set DEPLOY_TESTS=1 with `npm run worker` and `npm run router` running",
   },
   {
+    file: "github.test.mjs",
+    name: "GitHub App security: ownership, scoped tokens, lifecycle events, idempotent webhooks, rename/transfer (fake GitHub)",
+    skip: (process.env.DEPLOY_TESTS !== "1" || process.env.GITHUB_API_URL !== "http://127.0.0.1:4010") && "set DEPLOY_TESTS=1 and GITHUB_API_URL=http://127.0.0.1:4010 (fake GitHub) with the worker running",
+  },
+  {
     file: "storage.test.mjs",
     name: "File storage (real Vercel Blob store)",
     skip: !process.env.BLOB_READ_WRITE_TOKEN && "BLOB_READ_WRITE_TOKEN not set",

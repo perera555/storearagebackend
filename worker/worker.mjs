@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { LogWriter, SERVER_FRAMEWORKS, SITES_DIR, env, installationToken, pool, projectEnv, q, urlFor } from "./lib.mjs";
+import { GITHUB_API, LogWriter, SERVER_FRAMEWORKS, SITES_DIR, env, installationToken, pool, projectEnv, q, urlFor } from "./lib.mjs";
 import { LIMITS, MODE, run, serve, waitForHttp } from "./runner.mjs";
 
 const WORKER_ID = `${hostname()}-${process.pid}`;
@@ -45,10 +45,14 @@ async function fetchSource(dep, project, dest, log) {
     log.system(`Copied test source ${project.repoFullName}`);
     return;
   }
+  if (project.gitStatus !== "CONNECTED") throw new BuildError(`GitHub connection needs attention: ${project.gitStatusReason ?? project.gitStatus}`);
+  if (project.suspendedAt) throw new BuildError("GitHub access for this workspace is suspended");
+  if (!/^\d+$/.test(project.repoId ?? "") || !/^[0-9a-f]{7,40}$/i.test(dep.commitSha ?? "")) throw new BuildError("Invalid repository or commit reference");
   const headers = { Accept: "application/vnd.github+json", "User-Agent": "storlytic-worker" };
-  if (project.installationId) headers.Authorization = `token ${await installationToken(project.installationId)}`;
-  log.system(`Cloning github.com/${project.repoFullName} (branch ${dep.branch}, commit ${dep.commitSha.slice(0, 7)})`);
-  const res = await fetch(`https://api.github.com/repos/${project.repoFullName}/tarball/${dep.commitSha}`, { headers });
+  if (project.installationId) headers.Authorization = `token ${await installationToken(project.installationId, project.repoId)}`;
+  log.system(`Cloning github.com/${project.repoFullName} (repository #${project.repoId}, branch ${dep.branch}, commit ${dep.commitSha.slice(0, 7)})`);
+  // By immutable repository id + commit SHA: a rename, transfer or re-used name cannot change what is built.
+  const res = await fetch(`${GITHUB_API}/repositories/${project.repoId}/tarball/${dep.commitSha}`, { headers });
   if (!res.ok) throw new BuildError(`Could not download the repository (GitHub answered ${res.status}). Check that STORLYTIC still has access.`);
   const file = path.join(path.dirname(dest), "source.tar.gz");
   let bytes = 0;
@@ -60,7 +64,8 @@ async function fetchSource(dep, project, dest, log) {
     },
   });
   await pipeline(Readable.fromWeb(res.body.pipeThrough(counter)), createWriteStream(file));
-  const tar = spawnSync("tar", ["-xzf", file, "-C", dest, "--strip-components=1", "--no-same-owner"], { encoding: "utf8" });
+  // Relative paths: GNU tar reads "C:\..." as a remote host on Windows dev machines.
+  const tar = spawnSync("tar", ["-xzf", path.basename(file), "-C", path.basename(dest), "--strip-components=1", "--no-same-owner"], { cwd: path.dirname(dest), encoding: "utf8" });
   rmSync(file, { force: true });
   if (tar.status !== 0) throw new BuildError("Could not unpack the repository");
   log.system(`Downloaded ${(bytes / 1024 / 1024).toFixed(1)} MB`);
@@ -86,7 +91,7 @@ async function build(dep) {
   };
   try {
     const [project] = await q(
-      `SELECT p.*, g."installationId" FROM "Project" p LEFT JOIN "GitInstallation" g ON g."workspaceId" = p."workspaceId" WHERE p.id = $1`,
+      `SELECT p.*, g."installationId", g."suspendedAt" FROM "Project" p LEFT JOIN "GitInstallation" g ON g."workspaceId" = p."workspaceId" WHERE p.id = $1`,
       [dep.projectId],
     );
     if (!project) throw new BuildError("Project was deleted");

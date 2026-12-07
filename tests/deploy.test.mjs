@@ -1,7 +1,7 @@
 // Deployment platform end to end: API -> queue -> worker -> router -> HTTP.
 // Needs the backend with ALLOW_LOCAL_SOURCES=1, plus `npm run worker` and `npm run router` running.
 import http from "node:http";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import pg from "pg";
 import { call, check, env, finish, register } from "./lib.mjs";
 
@@ -202,22 +202,16 @@ check("root directory traversal rejected", r.status === 400);
 const instId = String(900000 + Math.floor(Math.random() * 99999));
 await db.query(`INSERT INTO "GitInstallation" (id, "workspaceId", "installationId", "accountLogin", "accountType", "createdById") SELECT 'test-' || $1, "workspaceId", $1, 'tester', 'User', $2 FROM "Project" WHERE id = $3`, [instId, A.id, staticProject.id]);
 const sign = (raw) => "sha256=" + createHmac("sha256", env("GITHUB_WEBHOOK_SECRET")).update(raw).digest("hex");
-const push = (ref, inst = instId) => {
-  const raw = JSON.stringify({ ref, after: "abc1234def", repository: { id: "local:static-site" }, installation: { id: inst }, head_commit: { message: "Update homepage\n\nbody" } });
-  return fetch(`${process.env.TEST_BASE_URL ?? "http://localhost:4000"}/api/github/webhook`, { method: "POST", headers: { "Content-Type": "application/json", "x-github-event": "push", "x-hub-signature-256": sign(raw) }, body: raw }).then((x) => x.json());
+const push = (ref, inst = instId, delivery = randomUUID()) => {
+  const raw = JSON.stringify({ ref, after: "abc1234def", repository: { id: "local:static-site" }, installation: { id: inst }, head_commit: { message: "Update homepage" } });
+  return fetch(`${process.env.TEST_BASE_URL ?? "http://localhost:4000"}/api/github/webhook`, { method: "POST", headers: { "Content-Type": "application/json", "x-github-event": "push", "x-github-delivery": delivery, "x-hub-signature-256": sign(raw) }, body: raw }).then((x) => x.json());
 };
+// Webhook deployments of real repositories are covered by github.test.mjs (fake GitHub).
 let hook = await push("refs/heads/main");
-check("signed push to production branch creates a deployment", hook.deployments?.length === 1, JSON.stringify(hook));
-let auto = await waitFor(hook.deployments[0], A.token, ["READY", "FAILED"]);
-check("git deployment is PRODUCTION, trigger git, with commit message", auto.deployment.target === "PRODUCTION" && auto.deployment.trigger === "git" && auto.deployment.commitMessage === "Update homepage");
-hook = await push("refs/heads/feature-x");
-auto = await waitFor(hook.deployments[0], A.token, ["READY", "FAILED"]);
-check("push to another branch -> PREVIEW deployment", auto.deployment.target === "PREVIEW" && auto.deployment.branch === "feature-x" && auto.deployment.status === "READY");
+check("webhooks never deploy local test sources", (hook.deployments ?? []).length === 0, JSON.stringify(hook));
 hook = await push("refs/heads/main", "123");
-check("push from an unlinked installation deploys nothing", hook.deployments?.length === 0, JSON.stringify(hook));
-await call(`/api/projects/${staticProject.id}`, { method: "PATCH", token: A.token, body: { autoDeploy: false } });
-hook = await push("refs/heads/main");
-check("autoDeploy off -> push ignored", hook.deployments?.length === 0);
+check("push from an unlinked installation deploys nothing", (hook.deployments ?? []).length === 0, JSON.stringify(hook));
+await db.query(`DELETE FROM "GitInstallation" WHERE id = 'test-' || $1`, [instId]);
 
 // ---------- domains ----------
 const host = `www.stl-test-${Date.now()}.com`;

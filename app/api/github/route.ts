@@ -4,6 +4,7 @@ import { json, route } from "@/lib/http";
 import { audit } from "@/lib/audit";
 import { githubConfigured } from "@/lib/github";
 import { deploymentsEnabled } from "@/lib/deploy";
+import { projectsWhere, setGitStatus } from "@/lib/git-status";
 
 export const GET = route(async (request: Request) => {
   const user = await requireUser(request);
@@ -13,7 +14,8 @@ export const GET = route(async (request: Request) => {
     configured: githubConfigured(),
     deploymentsEnabled: deploymentsEnabled(),
     connected: Boolean(inst),
-    account: inst ? { login: inst.accountLogin, type: inst.accountType, connectedAt: inst.createdAt } : null,
+    suspended: Boolean(inst?.suspendedAt),
+    account: inst ? { login: inst.accountLogin, type: inst.accountType, connectedBy: inst.githubLogin, connectedAt: inst.createdAt } : null,
     manageUrl: inst
       ? inst.accountType === "Organization"
         ? `https://github.com/organizations/${inst.accountLogin}/settings/installations/${inst.installationId}`

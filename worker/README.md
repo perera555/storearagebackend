@@ -103,7 +103,15 @@ Backend env on Vercel:
 - **Repository permissions:**
   - Contents: Read-only
   - Metadata: Read-only
-- **Subscribe to events:** Push
+- **Organization permissions:**
+  - Members: Read-only. This lets STORLYTIC check that the person connecting an organization is one of its admins.
+- **Account permissions:** none
+- **Subscribe to events:**
+  - Push
+  - Repository (renames, transfers, deletions)
+  - The "installation" and "installation_repositories" events are always sent to GitHub Apps; no setting is needed.
+
+STORLYTIC never asks GitHub for write access. Each token it requests is limited to one repository with `contents: read`, or has `metadata: read` only when it lists repositories. Every webhook delivery is processed once: the `X-GitHub-Delivery` id is stored in the `GitHubDelivery` table.
 
 **Who can install:** Any account
 

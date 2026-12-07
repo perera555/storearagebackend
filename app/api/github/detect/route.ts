@@ -17,6 +17,6 @@ export const GET = route(async (request: Request) => {
   if (!ROOT_PATTERN.test(root)) throw new HttpError(400, "Invalid root directory");
   const dir = repo.startsWith("local:")
     ? readLocalDir(repo.slice(6), root)
-    : await repoAccess(workspace.id, repo).then(({ token, repo: info }) => readRepoDir(info.full_name, branch, root, token));
+    : await repoAccess(workspace.id, repo).then(({ token, repo: info }) => readRepoDir(info.id, branch, root, token));
   return json({ settings: detectFramework(dir.files, dir.packageJson, dir.nvmrc), files: dir.files.slice(0, 50) });
 });
