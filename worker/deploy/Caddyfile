@@ -1,0 +1,14 @@
+{
+	on_demand_tls {
+		ask http://127.0.0.1:8080/__storlytic/tls-check
+	}
+}
+
+# Customer sites: <project>.{{BASE}}, deployment/preview aliases and verified custom domains.
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}

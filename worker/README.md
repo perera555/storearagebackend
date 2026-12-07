@@ -17,6 +17,8 @@ GitHub tokens never enter a container.
 
 ## 1. Server (Ubuntu 24.04, 4 GB RAM or more)
 
+Quickest: `DEPLOY_BASE_DOMAIN=<domain> bash worker/deploy/setup.sh` as root. It installs everything below, plus the systemd services and the Caddyfile in `worker/deploy/`. Manual steps:
+
 ```bash
 curl -fsSL https://get.docker.com | sh
 # Node 22 or newer

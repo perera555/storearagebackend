@@ -1,0 +1,19 @@
+[Unit]
+Description=STORLYTIC worker
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+User=storlytic
+WorkingDirectory=/opt/storlytic
+EnvironmentFile=/opt/storlytic/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node worker/worker.mjs
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/storlytic /tmp
+
+[Install]
+WantedBy=multi-user.target
