@@ -5,7 +5,7 @@ import { storageConfigured, MAX_FILE_BYTES } from "@/lib/storage";
 
 export const GET = route(async (request: Request) => {
   const user = await requireUser(request);
-  const workspace = await requireWorkspace(user.id);
+  const workspace = await requireWorkspace(request, user, "file:read");
   const files = await prisma.storedFile.findMany({
     where: { workspaceId: workspace.id },
     orderBy: { createdAt: "desc" },

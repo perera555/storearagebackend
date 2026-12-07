@@ -13,7 +13,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node tests/run.mjs"
+    "test": "node tests/run.mjs",
+    "admin:recover": "tsx scripts/admin-recover.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

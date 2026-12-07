@@ -16,10 +16,14 @@ async function main() {
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
+  // Optional sign-in PIN for this admin (4-12 digits), stored only as a bcrypt hash.
+  const pin = process.env.ADMIN_PIN?.trim();
+  if (pin && !/^\d{4,12}$/.test(pin)) throw new Error("ADMIN_PIN must be 4 to 12 digits.");
+  const adminPinHash = pin ? await bcrypt.hash(pin, 12) : undefined;
   const user = await prisma.user.upsert({
     where: { email },
-    update: { role: "ADMIN", status: "ACTIVE", passwordHash },
-    create: { email, name, passwordHash, role: "ADMIN" },
+    update: { role: "ADMIN", status: "ACTIVE", passwordHash, adminPinHash },
+    create: { email, name, passwordHash, role: "ADMIN", adminPinHash, emailVerifiedAt: new Date() },
   });
 
   const hasWorkspace = await prisma.workspace.findFirst({ where: { ownerId: user.id } });

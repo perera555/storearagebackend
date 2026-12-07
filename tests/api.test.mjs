@@ -1,9 +1,8 @@
 // Accounts, workspaces, projects, plans, free grants, add-ons and admin endpoints.
-import { call, check, env, finish, rnd } from "./lib.mjs";
+import { call, check, env, finish, rnd, verifyEmail } from "./lib.mjs";
 
 const adminEmail = env("ADMIN_EMAIL");
 const adminPassword = env("ADMIN_PASSWORD");
-const ADMIN_PIN = env("ADMIN_PIN");
 const ADDON_STORAGE_PRICE = env("PADDLE_PRICE_ADDON_STORAGE");
 
 const h = await call("/api/health"); check("health", h.status === 200, JSON.stringify(h.data));
@@ -13,6 +12,8 @@ const a = await call("/api/auth/register", { method: "POST", body: { name: "Alic
 check("register alice", a.status === 201);
 const b = await call("/api/auth/register", { method: "POST", body: { name: "Bob Test", email: `bob-${rnd}@test.dev`, password: "password123" } });
 const ta = a.data.token, tb = b.data.token;
+await verifyEmail(`alice-${rnd}@test.dev`);
+await verifyEmail(`bob-${rnd}@test.dev`);
 check("duplicate email rejected", (await call("/api/auth/register", { method: "POST", body: { name: "X Y", email: `alice-${rnd}@test.dev`, password: "password123" } })).status === 409);
 check("bad password rejected", (await call("/api/auth/login", { method: "POST", body: { email: `alice-${rnd}@test.dev`, password: "nope" } })).status === 401);
 check("user cannot log into admin", (await call("/api/auth/login", { method: "POST", body: { email: `alice-${rnd}@test.dev`, password: "password123", audience: "admin" } })).status === 401);
@@ -30,7 +31,7 @@ const aliceProj = (await call("/api/projects", { token: ta })).data.projects[0];
 check("bob cannot delete alice project", (await call(`/api/projects/${aliceProj.id}`, { method: "DELETE", token: tb })).status === 404);
 check("user token rejected on admin API", (await call("/api/admin/stats", { token: ta })).status === 401);
 
-const adm = await call("/api/auth/login", { method: "POST", body: { email: adminEmail, password: adminPassword, audience: "admin", pin: ADMIN_PIN } });
+const adm = await call("/api/auth/login", { method: "POST", body: { email: adminEmail, password: adminPassword, audience: "admin" } });
 check("admin login", adm.status === 200);
 const T = adm.data.token;
 const users = await call(`/api/admin/users?q=alice-${rnd}`, { token: T });
@@ -80,7 +81,7 @@ check("admin sets add-ons", (await call(`/api/admin/users/${bobId}`, { method: "
 wsB = await call("/api/workspace", { token: tb });
 check("add-ons applied by admin", wsB.data.entitlements?.buildMinutes === 8000 && wsB.data.entitlements?.transferGb === 3072 + 500);
 check("suspend bob", (await call(`/api/admin/users/${bobId}`, { method: "PATCH", token: T, body: { status: "SUSPENDED" } })).status === 200);
-check("suspended token blocked immediately", (await call("/api/workspace", { token: tb })).status === 403);
+check("suspended token blocked immediately (sessions revoked)", (await call("/api/workspace", { token: tb })).status === 401);
 const me = (await call("/api/auth/me?audience=admin", { token: T })).data.user;
 check("admin cannot suspend self", (await call(`/api/admin/users/${me.id}`, { method: "PATCH", token: T, body: { status: "SUSPENDED" } })).status === 400);
 const audit = await call("/api/admin/audit", { token: T });

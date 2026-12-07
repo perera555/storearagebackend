@@ -1,13 +1,17 @@
 import { ZodError } from "zod";
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+    public headers: Record<string, string> = {},
+  ) {
     super(message);
   }
 }
 
-export function json(data: unknown, status = 200) {
-  return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+export function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
+  return Response.json(data, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 
 /** Wraps a route handler so thrown HttpError / ZodError become clean JSON errors. */
@@ -16,7 +20,7 @@ export function route<Args extends unknown[]>(fn: (...args: Args) => Promise<Res
     try {
       return await fn(...args);
     } catch (err) {
-      if (err instanceof HttpError) return json({ error: err.message }, err.status);
+      if (err instanceof HttpError) return json({ error: err.message }, err.status, err.headers);
       if (err instanceof ZodError) {
         const first = err.issues[0];
         const field = first?.path.join(".");

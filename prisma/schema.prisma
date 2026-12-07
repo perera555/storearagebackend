@@ -49,23 +49,35 @@ enum RequestStatus {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  email        String       @unique
+  id           String     @id @default(cuid())
+  email        String     @unique
   name         String
   passwordHash String
-  role         Role         @default(USER)
-  status       UserStatus   @default(ACTIVE)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  role         Role       @default(USER)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
   lastLoginAt  DateTime?
 
+  // Security (phase 2)
+  emailVerifiedAt   DateTime?
+  passwordChangedAt DateTime?
+  mfaSecretEnc      String? // TOTP secret, AES-256-GCM encrypted with MFA_ENCRYPTION_KEY
+  mfaEnabledAt      DateTime?
+  mfaLastStep       Int? // last accepted TOTP time step (prevents code reuse)
+  adminPinHash      String? // optional personal admin sign-in PIN (bcrypt), 6-12 digits
+
   memberships     Membership[]
-  ownedWorkspaces Workspace[]      @relation("WorkspaceOwner")
-  grantsGiven     CapacityGrant[]  @relation("GrantGrantedBy")
-  grantsRevoked   CapacityGrant[]  @relation("GrantRevokedBy")
+  ownedWorkspaces Workspace[]       @relation("WorkspaceOwner")
+  grantsGiven     CapacityGrant[]   @relation("GrantGrantedBy")
+  grantsRevoked   CapacityGrant[]   @relation("GrantRevokedBy")
   auditEvents     AuditEvent[]
-  requests        UpgradeRequest[] @relation("RequestedBy")
-  decisions       UpgradeRequest[] @relation("DecidedBy")
+  requests        UpgradeRequest[]  @relation("RequestedBy")
+  decisions       UpgradeRequest[]  @relation("DecidedBy")
+  sessions        Session[]
+  authTokens      AuthToken[]
+  recoveryCodes   MfaRecoveryCode[]
+  invitesSent     WorkspaceInvite[]
 }
 
 model Workspace {
@@ -103,6 +115,7 @@ model Workspace {
   grants      CapacityGrant[]
   requests    UpgradeRequest[]
   auditEvents AuditEvent[]
+  invites     WorkspaceInvite[]
 
   @@index([ownerId])
   @@index([subscriptionId])
@@ -201,6 +214,78 @@ model BillingEvent {
   id         String   @id // provider event id, e.g. evt_...
   type       String
   receivedAt DateTime @default(now())
+}
+
+// A signed-in session. Every JWT carries its session id; revoking the row ends the session.
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  audience   String // "user" | "admin"
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  ip         String?
+  userAgent  String?
+
+  @@index([userId, revokedAt])
+}
+
+enum AuthTokenType {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+// One-time email links. Only a SHA-256 hash of the token is stored.
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([userId, type])
+}
+
+// Admin MFA recovery codes (SHA-256 hashed, single use).
+model MfaRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String    @unique
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// Fixed-window rate limit counters, e.g. key "login:ip:1.2.3.4".
+model RateLimit {
+  key         String   @id
+  count       Int
+  windowStart DateTime
+}
+
+// Invitation to join a workspace with a role. Accepted by the invited email's account.
+model WorkspaceInvite {
+  id          String     @id @default(cuid())
+  workspaceId String
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  email       String
+  role        MemberRole
+  tokenHash   String     @unique
+  invitedById String
+  invitedBy   User       @relation(fields: [invitedById], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([workspaceId])
 }
 
 model AuditEvent {

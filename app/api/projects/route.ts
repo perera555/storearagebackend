@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUser, requireWorkspace } from "@/lib/auth";
+import { requireUser, requireWorkspace, requireVerifiedEmail } from "@/lib/auth";
 import { activeGrantFor, computeEntitlements } from "@/lib/entitlements";
 import { HttpError, json, readJson, route } from "@/lib/http";
 import { audit, slugify } from "@/lib/audit";
@@ -20,7 +20,7 @@ const Body = z.object({
 
 export const GET = route(async (request: Request) => {
   const user = await requireUser(request);
-  const workspace = await requireWorkspace(user.id);
+  const workspace = await requireWorkspace(request, user, "workspace:read");
   const projects = await prisma.project.findMany({
     where: { workspaceId: workspace.id },
     orderBy: { createdAt: "desc" },
@@ -30,7 +30,8 @@ export const GET = route(async (request: Request) => {
 
 export const POST = route(async (request: Request) => {
   const user = await requireUser(request);
-  const workspace = await requireWorkspace(user.id);
+  const workspace = await requireWorkspace(request, user, "project:write");
+  requireVerifiedEmail(user);
   const body = Body.parse(await readJson(request));
 
   // Server-side entitlement check: the UI never decides access by itself.

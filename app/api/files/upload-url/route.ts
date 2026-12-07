@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requireUser, requireWorkspace } from "@/lib/auth";
+import { requireUser, requireWorkspace, requireVerifiedEmail } from "@/lib/auth";
 import { activeGrantFor, computeEntitlements, GB, storageUsedBytes } from "@/lib/entitlements";
 import { HttpError, json, readJson, route } from "@/lib/http";
 import { assertAllowedFile, createUploadUrl, MAX_FILE_BYTES, newPathname, sanitizeFileName } from "@/lib/storage";
@@ -13,7 +13,8 @@ const Body = z.object({
 /** Step 1 of an upload: check quota, then hand out a presigned URL for exactly one file. */
 export const POST = route(async (request: Request) => {
   const user = await requireUser(request);
-  const workspace = await requireWorkspace(user.id);
+  const workspace = await requireWorkspace(request, user, "file:write");
+  requireVerifiedEmail(user);
   const body = Body.parse(await readJson(request));
 
   const name = sanitizeFileName(body.name);

@@ -21,6 +21,13 @@ if (process.env.PADDLE_PRICE_ADDON_BUILD) {
   process.exit(2);
 }
 
+for (const name of ["INTERNAL_API_KEY", "PROXY_SECRET", "JWT_SECRET", "DATABASE_URL"]) {
+  if (!process.env[name]) {
+    console.error(`Missing ${name}: the suites need the same values the backend uses (see tests/README.md).`);
+    process.exit(2);
+  }
+}
+
 // Wait for the backend to answer.
 for (let i = 0; ; i++) {
   try {
@@ -33,9 +40,17 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 1000));
 }
 
+// The backend must run with the test mailbox and email verification turned on.
+const box = await fetch(base + "/api/internal/test-mailbox?to=nobody", { headers: { "x-internal-key": process.env.INTERNAL_API_KEY } });
+if (box.status !== 200) {
+  console.error("Start the backend with ENABLE_TEST_MAILBOX=1 and REQUIRE_EMAIL_VERIFICATION=true (test mailbox answered " + box.status + ").");
+  process.exit(2);
+}
+
 const suites = [
   { file: "api.test.mjs", name: "Accounts, workspaces, plans, grants, add-ons, admin" },
   { file: "billing-webhook.test.mjs", name: "Paddle webhook (simulated signed events)" },
+  { file: "security.test.mjs", name: "Security: verification, reset, sessions, rate limits, MFA, PIN, roles, isolation" },
   {
     file: "storage.test.mjs",
     name: "File storage (real Vercel Blob store)",

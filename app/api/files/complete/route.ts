@@ -14,7 +14,7 @@ const Body = z.object({
 /** Step 2 of an upload: verify the object really exists, measure it, and count it. */
 export const POST = route(async (request: Request) => {
   const user = await requireUser(request);
-  const workspace = await requireWorkspace(user.id);
+  const workspace = await requireWorkspace(request, user, "file:write");
   const body = Body.parse(await readJson(request));
 
   // Tenant isolation: only paths issued for this workspace can be claimed.

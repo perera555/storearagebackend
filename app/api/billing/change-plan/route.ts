@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requireUser, requireWorkspace } from "@/lib/auth";
+import { requireUser, requireWorkspace, requireVerifiedEmail } from "@/lib/auth";
 import { HttpError, json, readJson, route } from "@/lib/http";
 import { audit } from "@/lib/audit";
 import { buildItems, paddleApi, paddleEnabled } from "@/lib/paddle";
@@ -13,7 +13,8 @@ const Body = z.object({ plan: z.enum(["STARTER", "GROWTH", "PRO", "BUSINESS"]) }
  */
 export const POST = route(async (request: Request) => {
   const user = await requireUser(request);
-  const workspace = await requireWorkspace(user.id);
+  const workspace = await requireWorkspace(request, user, "billing:manage");
+  requireVerifiedEmail(user);
   const { plan } = Body.parse(await readJson(request));
 
   if (!paddleEnabled()) throw new HttpError(503, "Card payments are not enabled yet");

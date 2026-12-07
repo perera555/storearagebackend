@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUser, requireWorkspace } from "@/lib/auth";
+import { requireUser, requireWorkspace, requireVerifiedEmail } from "@/lib/auth";
 import { addonsOf } from "@/lib/entitlements";
 import { HttpError, json, readJson, route } from "@/lib/http";
 import { audit } from "@/lib/audit";
@@ -22,7 +22,8 @@ const Body = z.object({
  */
 export const POST = route(async (request: Request) => {
   const user = await requireUser(request);
-  const workspace = await requireWorkspace(user.id);
+  const workspace = await requireWorkspace(request, user, "billing:manage");
+  requireVerifiedEmail(user);
   const { key, qty, message } = Body.parse(await readJson(request));
 
   const next = addonsOf(workspace);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { publicUser, requireAdmin } from "@/lib/auth";
+import { publicUser, requireAdmin, revokeSessions } from "@/lib/auth";
 import { isGrantActive, workspaceSummary } from "@/lib/entitlements";
 import { HttpError, json, readJson, route } from "@/lib/http";
 import { audit } from "@/lib/audit";
@@ -67,6 +67,8 @@ export const PATCH = route(async (request: Request, ctx: RouteContext<"/api/admi
 
   if (body.status || body.role) {
     await prisma.user.update({ where: { id }, data: { status: body.status, role: body.role } });
+    // A suspension ends every session immediately (not only on the next request).
+    if (body.status === "SUSPENDED") await revokeSessions(id);
   }
   let workspaceId: string | null = null;
   if (body.plan || body.addons) {

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, phase-2-security]
   pull_request:
 
 permissions:
@@ -58,7 +58,7 @@ jobs:
 
       - name: Generate per-run test credentials
         run: |
-          for name in JWT_SECRET INTERNAL_API_KEY ADMIN_PASSWORD PADDLE_WEBHOOK_SECRET; do
+          for name in JWT_SECRET INTERNAL_API_KEY ADMIN_PASSWORD PADDLE_WEBHOOK_SECRET PROXY_SECRET; do
             value="$(openssl rand -hex 32)"
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
@@ -66,11 +66,15 @@ jobs:
           pin="$(shuf -i 100000-999999 -n 1)"
           echo "::add-mask::$pin"
           echo "ADMIN_PIN=$pin" >> "$GITHUB_ENV"
+          key="$(openssl rand -base64 32)"
+          echo "::add-mask::$key"
+          echo "MFA_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
+          { echo "ENABLE_TEST_MAILBOX=1"; echo "REQUIRE_EMAIL_VERIFICATION=true"; } >> "$GITHUB_ENV"
 
       - run: npm ci
       - run: npm run typecheck
-      - name: Create schema in the CI database
-        run: npx prisma db push
+      - name: Apply migrations to the CI database
+        run: npx prisma migrate deploy
       - run: npm run db:seed
       - run: npm run build
 

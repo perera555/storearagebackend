@@ -5,7 +5,7 @@ import { addonPriceIds, paddleEnabled, paddleEnv, priceIds, signWorkspace } from
 /** What the customer app needs to open Paddle checkout. The client token is publishable. */
 export const GET = route(async (request: Request) => {
   const user = await requireUser(request);
-  const workspace = await requireWorkspace(user.id);
+  const workspace = await requireWorkspace(request, user, "billing:read");
 
   if (!paddleEnabled()) return json({ enabled: false });
   return json({

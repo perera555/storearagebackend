@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { hashPassword, publicUser, signToken } from "@/lib/auth";
+import { createSession, hashPassword, publicUser } from "@/lib/auth";
 import { HttpError, json, readJson, route } from "@/lib/http";
 import { audit, slugify } from "@/lib/audit";
+import { limit } from "@/lib/ratelimit";
+import { clientIp } from "@/lib/security";
+import { sendVerificationEmail } from "@/lib/account";
 
 const Body = z.object({
   name: z.string().trim().min(2).max(80),
@@ -11,6 +14,7 @@ const Body = z.object({
 });
 
 export const POST = route(async (request: Request) => {
+  await limit({ key: `register:ip:${clientIp(request)}`, limit: 10, windowSec: 3600 });
   const body = Body.parse(await readJson(request));
 
   const exists = await prisma.user.findUnique({ where: { email: body.email } });
@@ -35,6 +39,7 @@ export const POST = route(async (request: Request) => {
   });
 
   await audit({ actorId: user.id, action: "user.registered", target: user.email });
-  const token = await signToken(user.id, "user");
+  await sendVerificationEmail(user);
+  const token = await createSession(user.id, "user", request);
   return json({ token, user: publicUser(user) }, 201);
 });

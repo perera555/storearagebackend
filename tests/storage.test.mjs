@@ -1,7 +1,7 @@
 // File storage against the real Vercel Blob store: presigned upload/download, quotas, isolation, delete.
-import { call, check, finish, rnd } from "./lib.mjs";
+import { call, check, finish, register } from "./lib.mjs";
 
-const reg = async (n) => (await call("/api/auth/register", { method: "POST", body: { name: `${n} Files`, email: `${n}-${rnd}@test.dev`, password: "password123" } })).data.token;
+const reg = async (n) => (await register(`${n} Files`)).token;
 const ta = await reg("dana"), tb = await reg("evan");
 
 const content = "hello storlytic " + "x".repeat(2000);
