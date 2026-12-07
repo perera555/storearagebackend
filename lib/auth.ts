@@ -193,6 +193,7 @@ export function publicUser(u: {
     status: u.status,
     createdAt: u.createdAt,
     emailVerified: Boolean(u.emailVerifiedAt),
+    verificationRequired: process.env.REQUIRE_EMAIL_VERIFICATION === "true",
     mfaEnabled: Boolean(u.mfaEnabledAt),
     ...(u.role === "ADMIN" ? { hasAdminPin: Boolean(u.adminPinHash) } : {}),
   };

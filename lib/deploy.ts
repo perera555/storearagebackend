@@ -7,6 +7,8 @@ import { randomToken } from "./security";
 import { latestCommit, repoAccess } from "./github";
 import type { Deployment, DeploymentTarget, Project } from "./generated/prisma/client";
 
+/** Off until build servers exist, so nothing waits forever in the queue (DEPLOYMENTS_ENABLED=true turns it on). */
+export const deploymentsEnabled = () => process.env.DEPLOYMENTS_ENABLED === "true";
 export const baseDomain = () => process.env.DEPLOY_BASE_DOMAIN ?? "localhost";
 /** Public URL for a host label, e.g. https://my-site.storlyticcloud.com (local: http://my-site.localhost:8080). */
 export const urlFor = (label: string) => (process.env.DEPLOY_URL_TEMPLATE ?? "https://{host}").replace("{host}", `${label}.${baseDomain()}`);
@@ -80,6 +82,7 @@ export async function createDeployment(opts: {
   commit?: { sha: string; message: string };
 }) {
   const { project } = opts;
+  if (!deploymentsEnabled()) throw new HttpError(503, "Deployments are not available yet: STORLYTIC build servers are coming soon.");
   if (!project.repoFullName || !project.subdomain) throw new HttpError(400, "Connect a repository to this project first");
   const active = await prisma.deployment.count({ where: { workspaceId: project.workspaceId, status: { in: ["QUEUED", "BUILDING"] } } });
   if (active >= MAX_ACTIVE_PER_WORKSPACE) throw new HttpError(429, `At most ${MAX_ACTIVE_PER_WORKSPACE} deployments can be queued or building at once`);
